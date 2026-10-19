@@ -12,6 +12,53 @@ which is included as part of this source code package.
 
 #include "LIVMapper.h"
 
+namespace
+{
+bool getXmlRpcNumber(const XmlRpc::XmlRpcValue &value, double &number)
+{
+  if (value.getType() == XmlRpc::XmlRpcValue::TypeDouble)
+  {
+    number = static_cast<double>(value);
+    return true;
+  }
+  if (value.getType() == XmlRpc::XmlRpcValue::TypeInt)
+  {
+    number = static_cast<int>(value);
+    return true;
+  }
+  return false;
+}
+
+V3D getVector3OrScalarParam(ros::NodeHandle &nh, const std::string &name, const double default_value)
+{
+  XmlRpc::XmlRpcValue value;
+  V3D default_cov(default_value, default_value, default_value);
+  if (!nh.getParam(name, value)) return default_cov;
+
+  double scalar = 0.0;
+  if (getXmlRpcNumber(value, scalar)) return V3D(scalar, scalar, scalar);
+
+  if (value.getType() == XmlRpc::XmlRpcValue::TypeArray && value.size() == 3)
+  {
+    V3D cov;
+    for (int i = 0; i < 3; ++i)
+    {
+      double component = 0.0;
+      if (!getXmlRpcNumber(value[i], component))
+      {
+        ROS_WARN_STREAM("Parameter " << name << " must contain only numeric values. Using default " << default_value);
+        return default_cov;
+      }
+      cov[i] = component;
+    }
+    return cov;
+  }
+
+  ROS_WARN_STREAM("Parameter " << name << " must be a scalar or a 3-element numeric array. Using default " << default_value);
+  return default_cov;
+}
+} // namespace
+
 LIVMapper::LIVMapper(ros::NodeHandle &nh)
     : extT(0, 0, 0),
       extR(M3D::Identity())
@@ -78,8 +125,10 @@ void LIVMapper::readParameters(ros::NodeHandle &nh)
 
   nh.param<string>("evo/seq_name", seq_name, "01");
   nh.param<bool>("evo/pose_output_en", pose_output_en, false);
-  nh.param<double>("imu/gyr_cov", gyr_cov, 1.0);
-  nh.param<double>("imu/acc_cov", acc_cov, 1.0);
+  gyr_cov = getVector3OrScalarParam(nh, "imu/gyr_cov", 1.0);
+  acc_cov = getVector3OrScalarParam(nh, "imu/acc_cov", 1.0);
+  b_gyr_cov = getVector3OrScalarParam(nh, "imu/b_gyr_cov", 0.0001);
+  b_acc_cov = getVector3OrScalarParam(nh, "imu/b_acc_cov", 0.0001);
   nh.param<int>("imu/imu_int_frame", imu_int_frame, 3);
   nh.param<bool>("imu/imu_en", imu_en, false);
   nh.param<bool>("imu/gravity_est_en", gravity_est_en, true);
@@ -147,11 +196,11 @@ void LIVMapper::initializeComponents()
   vio_manager->initializeVIO();
 
   p_imu->set_extrinsic(extT, extR);
-  p_imu->set_gyr_cov_scale(V3D(gyr_cov, gyr_cov, gyr_cov));
-  p_imu->set_acc_cov_scale(V3D(acc_cov, acc_cov, acc_cov));
+  p_imu->set_gyr_cov_scale(gyr_cov);
+  p_imu->set_acc_cov_scale(acc_cov);
   p_imu->set_inv_expo_cov(inv_expo_cov);
-  p_imu->set_gyr_bias_cov(V3D(0.0001, 0.0001, 0.0001));
-  p_imu->set_acc_bias_cov(V3D(0.0001, 0.0001, 0.0001));
+  p_imu->set_gyr_bias_cov(b_gyr_cov);
+  p_imu->set_acc_bias_cov(b_acc_cov);
   p_imu->set_imu_init_frame_num(imu_int_frame);
 
   if (!imu_en) p_imu->disable_imu();
