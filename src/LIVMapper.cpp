@@ -144,6 +144,7 @@ void LIVMapper::readParameters(ros::NodeHandle &nh)
 
   nh.param<int>("pcd_save/interval", pcd_save_interval, -1);
   nh.param<bool>("pcd_save/pcd_save_en", pcd_save_en, false);
+  nh.param<bool>("pcd_save/dense_save_en", pcd_dense_save_en, false);
   nh.param<int>("pcd_save/type", pcd_save_type, 0);
   nh.param<bool>("image_save/img_save_en", img_save_en, false);
   nh.param<int>("image_save/interval", img_save_interval, 1);
@@ -1273,7 +1274,19 @@ void LIVMapper::publish_frame_world(const ros::Publisher &pubLaserCloudFullRes, 
         }
         else
         {
-          *pcl_wait_save_intensity += *pcl_w_wait_pub;
+          if (pcd_dense_save_en)
+          {
+            PointCloudXYZI::Ptr denseCloudWorld(new PointCloudXYZI(feats_undistort->size(), 1));
+            for (size_t i = 0; i < feats_undistort->size(); i++)
+            {
+              RGBpointBodyToWorld(&feats_undistort->points[i], &denseCloudWorld->points[i]);
+            }
+            *pcl_wait_save_intensity += *denseCloudWorld;
+          }
+          else
+          {
+            *pcl_wait_save_intensity += *pcl_w_wait_pub;
+          }
         }
         if(LidarMeasures.lio_vio_flg == LIO || LidarMeasures.lio_vio_flg == LO) scan_wait_num++;
         break;
