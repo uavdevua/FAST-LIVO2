@@ -115,6 +115,8 @@ include_directories(
   ${OpenCV_INCLUDE_DIRS}
   ${Sophus_INCLUDE_DIRS}
   include
+  ../rpg_vikit/vikit_common/include
+  ../rpg_vikit/vikit_ros/include
 )
 
 # Add libraries
