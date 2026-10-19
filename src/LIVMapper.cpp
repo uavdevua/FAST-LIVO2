@@ -530,11 +530,21 @@ void LIVMapper::handleLIO()
             << _state.bias_a.transpose() << " " << V3D(_state.inv_expo_time, 0, 0).transpose() << " " << feats_undistort->points.size() << std::endl;
 }
 
-void LIVMapper::savePCD() 
+void LIVMapper::savePCD(bool flush_remaining)
 {
-  if (pcd_save_en && (pcl_wait_save->points.size() > 0 || pcl_wait_save_intensity->points.size() > 0) && pcd_save_interval < 0) 
+  if (!pcd_save_en || (pcl_wait_save->points.empty() && pcl_wait_save_intensity->points.empty())) return;
+
+  if (pcd_save_interval < 0 || flush_remaining)
   {
-    std::string raw_points_dir = std::string(ROOT_DIR) + "Log/pcd/all_raw_points.pcd";
+    std::string raw_points_dir = std::string(ROOT_DIR) + "Log/pcd/";
+    if (flush_remaining && !last_pcd_time_str.empty())
+    {
+      raw_points_dir += last_pcd_time_str + ".pcd";
+    }
+    else
+    {
+      raw_points_dir += flush_remaining ? "final_remaining_points.pcd" : "all_raw_points.pcd";
+    }
     std::string downsampled_points_dir = std::string(ROOT_DIR) + "Log/pcd/all_downsampled_points.pcd";
     pcl::PCDWriter pcd_writer;
 
@@ -599,7 +609,7 @@ void LIVMapper::run()
 
     stateEstimationAndMapping();
   }
-  savePCD();
+  savePCD(true);
 }
 
 void LIVMapper::prop_imu_once(StatesGroup &imu_prop_state, const double dt, V3D acc_avr, V3D angvel_avr)
@@ -1251,6 +1261,7 @@ void LIVMapper::publish_frame_world(const ros::Publisher &pubLaserCloudFullRes, 
 
   if (pcd_save_en)
   {
+    last_pcd_time_str = ss_time.str();
     static int scan_wait_num = 0;
 
     switch (pcd_save_type)

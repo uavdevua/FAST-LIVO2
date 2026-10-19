@@ -35,7 +35,7 @@ public:
   void stateEstimationAndMapping();
   void handleVIO();
   void handleLIO();
-  void savePCD();
+  void savePCD(bool flush_remaining = false);
   void processImu();
   
   bool sync_packages(LidarMeasureGroup &meas);
@@ -70,6 +70,7 @@ public:
   
   string root_dir;
   string lid_topic, imu_topic, seq_name, img_topic;
+  string last_pcd_time_str;
   V3D extT;
   M3D extR;
 
