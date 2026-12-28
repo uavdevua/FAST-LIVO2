@@ -30,7 +30,7 @@ preprocess:
   lidar_type: 1 # Livox Avia LiDAR
   scan_line: 6
   blind: 2
-  feature_extract_enabled: false
+  feature_extract_enabled: true
 
 vio:
   max_iterations: 8
@@ -51,8 +51,8 @@ imu:
   imu_int_frame: 30
   gravity_est_en: true #!
   ba_bg_est_en: true #!
-  acc_cov: [0.459208,  0.0521728, 0.0448548]  #0.1 # scalar or [x, y, z]
-  gyr_cov: [0.0236818, 0.0253323, 0.0163881] #0.1 # scalar or [x, y, z]
+  acc_cov: [0.0310688,   0.0170324,  0.138123]  #0.1 # scalar or [x, y, z]
+  gyr_cov: [0.000783049, 0.00879369, 0.000365012] #0.1 # scalar or [x, y, z]
   b_acc_cov: 0.001 # scalar or [x, y, z]
   b_gyr_cov: 0.001 # scalar or [x, y, z]
 
@@ -75,7 +75,7 @@ local_map:
 
 uav:
   imu_rate_odom: false
-  gravity_align_en: false
+  gravity_align_en: true
 
 publish:
   pub_map_window_en: true # green sliding window
