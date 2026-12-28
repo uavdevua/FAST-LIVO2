@@ -121,7 +121,10 @@ include_directories(
 
 # Add libraries
 add_library(vio src/vio.cpp src/frame.cpp src/visual_point.cpp)
-add_library(lio src/voxel_map.cpp)
+add_library(lio src/voxel_map.cpp src/voxel_cache.cpp)
+if(TARGET OpenMP::OpenMP_CXX)
+  target_link_libraries(lio PUBLIC OpenMP::OpenMP_CXX)
+endif()
 add_library(pre src/preprocess.cpp)
 add_library(imu_proc src/IMU_Processing.cpp)
 add_library(laser_mapping src/LIVMapper.cpp)
@@ -146,4 +149,8 @@ target_link_libraries(fastlivo_mapping
 # Link mimalloc if found
 if(mimalloc_FOUND)
   target_link_libraries(fastlivo_mapping mimalloc)
+endif()
+
+if(CATKIN_ENABLE_TESTING)
+  add_subdirectory(tests)
 endif()

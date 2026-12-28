@@ -12,6 +12,113 @@ which is included as part of this source code package.
 
 #include "voxel_map.h"
 
+namespace
+{
+VOXEL_LOCATION rootLocation(const V3D &point, double size, bool exact_grid = true)
+{
+  if (!exact_grid)
+  {
+    // Retain legacy discretization when the cache is disabled. The cache uses
+    // floor instead so exact negative boundaries agree with its window bounds.
+    float indices[3];
+    for (int i = 0; i < 3; ++i)
+    {
+      indices[i] = point[i] / size;
+      if (indices[i] < 0) indices[i] -= 1.f;
+    }
+    return VOXEL_LOCATION(static_cast<int64_t>(indices[0]), static_cast<int64_t>(indices[1]), static_cast<int64_t>(indices[2]));
+  }
+  return VOXEL_LOCATION(static_cast<int64_t>(std::floor(point.x() / size)),
+                        static_cast<int64_t>(std::floor(point.y() / size)),
+                        static_cast<int64_t>(std::floor(point.z() / size)));
+}
+}
+
+VoxelMapManager::VoxelMapManager(VoxelMapConfig &config, std::unordered_map<VOXEL_LOCATION, VoxelOctoTree *> &map,
+                                 std::unique_ptr<VoxelDiskCache> disk_cache)
+    : config_setting_(config), voxel_map_(map), disk_cache_(std::move(disk_cache))
+{
+  if (config.disk_cache_en)
+  {
+    if (!config.map_sliding_en) throw VoxelCacheError("local_map/disk_cache_en requires local_map/map_sliding_en=true");
+    if (!std::isfinite(config.max_voxel_size_) || config.max_voxel_size_ <= 0 || config.half_map_size <= 0 ||
+        !std::isfinite(config.sliding_thresh) || config.sliding_thresh < 0 ||
+        config.max_layer_ < 0 || config.max_layer_ > 64 || config.layer_init_num_.size() <= static_cast<size_t>(config.max_layer_))
+      throw VoxelCacheError("Invalid voxel size, window size, sliding threshold or octree layers for disk cache");
+    if (!disk_cache_) disk_cache_ = std::make_unique<VoxelDiskCache>(std::string(ROOT_DIR) + "Log/voxel_cache");
+    ROS_INFO_STREAM_NAMED("voxel_cache", "[Voxel cache] Enabled; previous session cleared: " << ROOT_DIR << "Log/voxel_cache/");
+  }
+  feats_undistort_.reset(new PointCloudXYZI());
+  feats_down_body_.reset(new PointCloudXYZI());
+  feats_down_world_.reset(new PointCloudXYZI());
+}
+
+VoxelMapManager::~VoxelMapManager()
+{
+  for (const auto &entry : voxel_map_) delete entry.second;
+}
+
+void VoxelMapManager::restoreVoxel(const VOXEL_LOCATION &location)
+{
+  if (!disk_cache_ || voxel_map_.count(location)) return;
+  // Allocate the map entry before consuming the on-disk record. No allocation
+  // remains after take(), so an insertion failure cannot lose the archived tree.
+  auto entry = voxel_map_.emplace(location, nullptr).first;
+  try
+  {
+    auto tree = disk_cache_->take(location);
+    if (tree) entry->second = tree.release();
+    else voxel_map_.erase(entry);
+  }
+  catch (...)
+  {
+    voxel_map_.erase(entry);
+    throw;
+  }
+}
+
+void VoxelMapManager::prepareLocalMap(const V3D &position, bool force)
+{
+  if (!config_setting_.disk_cache_en) return;
+  if (!position.allFinite()) throw VoxelCacheError("Non-finite position for voxel cache window");
+  const double size = config_setting_.max_voxel_size_;
+  const double half_width = size * config_setting_.half_map_size;
+  // Keep every root cell with a positive-volume intersection with the XY/Z cube.
+  const VOXEL_LOCATION minimum = rootLocation(position - V3D::Constant(half_width), size);
+  const V3D upper = (position + V3D::Constant(half_width)) / size;
+  const VOXEL_LOCATION maximum(static_cast<int64_t>(std::ceil(upper.x())) - 1,
+                                static_cast<int64_t>(std::ceil(upper.y())) - 1,
+                                static_cast<int64_t>(std::ceil(upper.z())) - 1);
+  // Crossing a root boundary must restore new cells even below sliding_thresh.
+  if (!force && cache_window_initialized_ && minimum == cache_min_ && maximum == cache_max_ &&
+      (position - last_slide_position).norm() < config_setting_.sliding_thresh) return;
+
+  const double start = omp_get_wtime();
+  size_t evicted = 0;
+  for (auto it = voxel_map_.begin(); it != voxel_map_.end(); )
+  {
+    const auto &key = it->first;
+    if (key.x < minimum.x || key.x > maximum.x || key.y < minimum.y || key.y > maximum.y || key.z < minimum.z || key.z > maximum.z)
+    {
+      disk_cache_->store(key, *it->second); // On error, retain the in-memory tree and stop mapping.
+      delete it->second;
+      it = voxel_map_.erase(it);
+      ++evicted;
+    }
+    else ++it;
+  }
+  const auto needed = disk_cache_->locationsInBox(minimum, maximum);
+  for (const auto &key : needed) restoreVoxel(key);
+  cache_min_ = minimum;
+  cache_max_ = maximum;
+  cache_window_initialized_ = true;
+  last_slide_position = position;
+  if (evicted || !needed.empty())
+    ROS_INFO_STREAM_NAMED("voxel_cache", "[Voxel cache] out=" << evicted << " in=" << needed.size() << " resident=" << voxel_map_.size()
+                    << " on_disk=" << disk_cache_->size() << " file_MiB=" << disk_cache_->fileBytes() / (1024.0 * 1024.0)
+                    << " time_ms=" << 1000.0 * (omp_get_wtime() - start));
+}
+
 void calcBodyCov(Eigen::Vector3d &pb, const float range_inc, const float degree_inc, Eigen::Matrix3d &cov)
 {
   if (pb[2] == 0) pb[2] = 0.0001;
@@ -36,7 +143,7 @@ void calcBodyCov(Eigen::Vector3d &pb, const float range_inc, const float degree_
 void loadVoxelConfig(ros::NodeHandle &nh, VoxelMapConfig &voxel_config)
 {
   nh.param<bool>("publish/pub_plane_en", voxel_config.is_pub_plane_map_, false);
-  
+
   nh.param<int>("lio/max_layer", voxel_config.max_layer_, 1);
   nh.param<double>("lio/voxel_size", voxel_config.max_voxel_size_, 0.5);
   nh.param<double>("lio/min_eigen_value", voxel_config.planner_threshold_, 0.01);
@@ -50,6 +157,7 @@ void loadVoxelConfig(ros::NodeHandle &nh, VoxelMapConfig &voxel_config)
   nh.param<bool>("local_map/map_sliding_en", voxel_config.map_sliding_en, false);
   nh.param<int>("local_map/half_map_size", voxel_config.half_map_size, 100);
   nh.param<double>("local_map/sliding_thresh", voxel_config.sliding_thresh, 8);
+  nh.param<bool>("local_map/disk_cache_en", voxel_config.disk_cache_en, false);
 }
 
 void VoxelOctoTree::init_plane(const std::vector<pointWithVar> &points, VoxelPlane *plane)
@@ -371,6 +479,7 @@ void VoxelMapManager::StateEstimation(StatesGroup &state_propagat)
   bool flg_EKF_inited, flg_EKF_converged, EKF_stop_flg = 0;
   for (int iterCount = 0; iterCount < config_setting_.max_iterations_; iterCount++)
   {
+    prepareLocalMap(state_.pos_end);
     double total_residual = 0.0;
     pcl::PointCloud<pcl::PointXYZI>::Ptr world_lidar(new pcl::PointCloud<pcl::PointXYZI>);
     TransformLidar(state_.rot_end, state_.pos_end, feats_down_body_, world_lidar);
@@ -531,7 +640,7 @@ void VoxelMapManager::TransformLidar(const Eigen::Matrix3d rot, const Eigen::Vec
 
 void VoxelMapManager::BuildVoxelMap()
 {
-  float voxel_size = config_setting_.max_voxel_size_;
+  const double voxel_size = config_setting_.disk_cache_en ? config_setting_.max_voxel_size_ : static_cast<float>(config_setting_.max_voxel_size_);
   float planer_threshold = config_setting_.planner_threshold_;
   int max_layer = config_setting_.max_layer_;
   int max_points_num = config_setting_.max_points_num_;
@@ -558,13 +667,8 @@ void VoxelMapManager::BuildVoxelMap()
   for (uint i = 0; i < plsize; i++)
   {
     const pointWithVar p_v = input_points[i];
-    float loc_xyz[3];
-    for (int j = 0; j < 3; j++)
-    {
-      loc_xyz[j] = p_v.point_w[j] / voxel_size;
-      if (loc_xyz[j] < 0) { loc_xyz[j] -= 1.0; }
-    }
-    VOXEL_LOCATION position((int64_t)loc_xyz[0], (int64_t)loc_xyz[1], (int64_t)loc_xyz[2]);
+    const VOXEL_LOCATION position = rootLocation(p_v.point_w, voxel_size, config_setting_.disk_cache_en);
+    restoreVoxel(position);
     auto iter = voxel_map_.find(position);
     if (iter != voxel_map_.end())
     {
@@ -608,7 +712,7 @@ V3F VoxelMapManager::RGBFromVoxel(const V3D &input_point)
 
 void VoxelMapManager::UpdateVoxelMap(const std::vector<pointWithVar> &input_points)
 {
-  float voxel_size = config_setting_.max_voxel_size_;
+  const double voxel_size = config_setting_.disk_cache_en ? config_setting_.max_voxel_size_ : static_cast<float>(config_setting_.max_voxel_size_);
   float planer_threshold = config_setting_.planner_threshold_;
   int max_layer = config_setting_.max_layer_;
   int max_points_num = config_setting_.max_points_num_;
@@ -617,13 +721,8 @@ void VoxelMapManager::UpdateVoxelMap(const std::vector<pointWithVar> &input_poin
   for (uint i = 0; i < plsize; i++)
   {
     const pointWithVar p_v = input_points[i];
-    float loc_xyz[3];
-    for (int j = 0; j < 3; j++)
-    {
-      loc_xyz[j] = p_v.point_w[j] / voxel_size;
-      if (loc_xyz[j] < 0) { loc_xyz[j] -= 1.0; }
-    }
-    VOXEL_LOCATION position((int64_t)loc_xyz[0], (int64_t)loc_xyz[1], (int64_t)loc_xyz[2]);
+    const VOXEL_LOCATION position = rootLocation(p_v.point_w, voxel_size, config_setting_.disk_cache_en);
+    restoreVoxel(position);
     auto iter = voxel_map_.find(position);
     if (iter != voxel_map_.end()) { voxel_map_[position]->UpdateOctoTree(p_v); }
     else
@@ -668,7 +767,7 @@ void VoxelMapManager::BuildResidualListOMP(std::vector<pointWithVar> &pv_list, s
       loc_xyz[j] = pv.point_w[j] / voxel_size;
       if (loc_xyz[j] < 0) { loc_xyz[j] -= 1.0; }
     }
-    VOXEL_LOCATION position((int64_t)loc_xyz[0], (int64_t)loc_xyz[1], (int64_t)loc_xyz[2]);
+    const VOXEL_LOCATION position = rootLocation(pv.point_w, voxel_size, config_setting_.disk_cache_en);
     auto iter = voxel_map_.find(position);
     if (iter != voxel_map_.end())
     {
@@ -923,6 +1022,12 @@ void VoxelMapManager::mapJet(double v, double vmin, double vmax, uint8_t &r, uin
 
 void VoxelMapManager::mapSliding()
 {
+  if (config_setting_.disk_cache_en)
+  {
+    // Also archive newly observed points outside the window after each scan.
+    prepareLocalMap(state_.pos_end, true);
+    return;
+  }
   if((position_last_ - last_slide_position).norm() < config_setting_.sliding_thresh)
   {
     std::cout<<RED<<"[DEBUG]: Last sliding length "<<(position_last_ - last_slide_position).norm()<<RESET<<"\n";

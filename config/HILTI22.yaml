@@ -68,6 +68,7 @@ lio:
 
 local_map:  
   map_sliding_en: false
+  disk_cache_en: false # requires map_sliding_en; clears Log/voxel_cache at startup
   half_map_size: 100
   sliding_thresh: 8
 

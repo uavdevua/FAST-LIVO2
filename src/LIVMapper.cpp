@@ -408,6 +408,7 @@ void LIVMapper::handleLIO()
   transformLidar(_state.rot_end, _state.pos_end, feats_down_body, feats_down_world);
   voxelmap_manager->feats_down_world_ = feats_down_world;
   voxelmap_manager->feats_down_size_ = feats_down_size;
+  voxelmap_manager->prepareLocalMap(state_propagat.pos_end);
   
   if (!lidar_map_inited) 
   {
@@ -608,7 +609,16 @@ void LIVMapper::run()
 
     // if (!p_imu->imu_time_init) continue;
 
-    stateEstimationAndMapping();
+    try
+    {
+      stateEstimationAndMapping();
+    }
+    catch (const VoxelCacheError &error)
+    {
+      ROS_ERROR_STREAM("Voxel cache failed; saving buffered PCD before stopping: " << error.what());
+      savePCD(true);
+      throw;
+    }
   }
   savePCD(true);
 }

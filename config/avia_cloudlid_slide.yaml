@@ -69,7 +69,8 @@ lio:
 
 local_map:
   map_sliding_en: true
-  half_map_size: 140
+  disk_cache_en: true # archive and restore root voxels from disk
+  half_map_size: 70
   sliding_thresh: 0.5
 
 uav:

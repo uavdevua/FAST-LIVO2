@@ -14,6 +14,7 @@ which is included as part of this source code package.
 #define VOXEL_MAP_H_
 
 #include "common_lib.h"
+#include "voxel_cache.h"
 #include <Eigen/Dense>
 #include <fstream>
 #include <math.h>
@@ -49,6 +50,7 @@ typedef struct VoxelMapConfig
   double sliding_thresh;
   bool map_sliding_en;
   int half_map_size;
+  bool disk_cache_en = false;
 } VoxelMapConfig;
 
 typedef struct PointToPlane
@@ -90,6 +92,8 @@ typedef struct VoxelPlane
     covariance_ = Eigen::Matrix3d::Zero();
     center_ = Eigen::Vector3d::Zero();
     normal_ = Eigen::Vector3d::Zero();
+    x_normal_ = Eigen::Vector3d::Zero();
+    y_normal_ = Eigen::Vector3d::Zero();
   }
 } VoxelPlane;
 
@@ -188,6 +192,7 @@ class VoxelMapManager
 {
 public:
   VoxelMapManager() = default;
+  ~VoxelMapManager();
   VoxelMapConfig config_setting_;
   int current_frame_id_ = 0;
   ros::Publisher voxel_map_pub_;
@@ -217,14 +222,8 @@ public:
   std::vector<pointWithVar> pv_list_;
   std::vector<PointToPlane> ptpl_list_;
 
-  VoxelMapManager(VoxelMapConfig &config_setting, std::unordered_map<VOXEL_LOCATION, VoxelOctoTree *> &voxel_map)
-      : config_setting_(config_setting), voxel_map_(voxel_map)
-  {
-    current_frame_id_ = 0;
-    feats_undistort_.reset(new PointCloudXYZI());
-    feats_down_body_.reset(new PointCloudXYZI());
-    feats_down_world_.reset(new PointCloudXYZI());
-  };
+  VoxelMapManager(VoxelMapConfig &config_setting, std::unordered_map<VOXEL_LOCATION, VoxelOctoTree *> &voxel_map,
+                  std::unique_ptr<VoxelDiskCache> disk_cache = nullptr);
 
   void StateEstimation(StatesGroup &state_propagat);
   void TransformLidar(const Eigen::Matrix3d rot, const Eigen::Vector3d t, const PointCloudXYZI::Ptr &input_cloud,
@@ -243,9 +242,14 @@ public:
   void pubVoxelMap();
 
   void mapSliding();
+  void prepareLocalMap(const V3D &position, bool force = false);
   void clearMemOutOfMap(const int& x_max,const int& x_min,const int& y_max,const int& y_min,const int& z_max,const int& z_min );
 
 private:
+  std::unique_ptr<VoxelDiskCache> disk_cache_;
+  bool cache_window_initialized_ = false;
+  VOXEL_LOCATION cache_min_, cache_max_;
+  void restoreVoxel(const VOXEL_LOCATION &location);
   void GetUpdatePlane(const VoxelOctoTree *current_octo, const int pub_max_voxel_layer, std::vector<VoxelPlane> &plane_list);
 
   void pubSinglePlane(visualization_msgs::MarkerArray &plane_pub, const std::string plane_ns, const VoxelPlane &single_plane, const float alpha,
