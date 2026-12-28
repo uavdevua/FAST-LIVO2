@@ -15,6 +15,7 @@ which is included as part of this source code package.
 
 #include "common_lib.h"
 #include "voxel_cache.h"
+#include <array>
 #include <Eigen/Dense>
 #include <fstream>
 #include <math.h>
@@ -33,6 +34,12 @@ which is included as part of this source code package.
 
 static int voxel_plane_id = 0;
 
+struct MapMarkerStyle
+{
+  double line_width; // metres in the world frame, not pixels
+  std::array<double, 4> color; // RGBA, each component in [0, 1]
+};
+
 typedef struct VoxelMapConfig
 {
   double max_voxel_size_;
@@ -45,6 +52,13 @@ typedef struct VoxelMapConfig
   double dept_err_;
   double sigma_num_;
   bool is_pub_plane_map_;
+  bool pub_map_window_en = false;
+  bool pub_root_voxels_en = false;
+  double map_debug_publish_period = 1.0;
+  int max_root_voxels = 10000; // per state, 0 = all
+  MapMarkerStyle map_window_style{0.3, {{0, 1, 0, 1}}};
+  MapMarkerStyle loaded_voxels_style{0.06, {{1, 1, 0, 1}}};
+  MapMarkerStyle unloaded_voxels_style{0.06, {{1, 0, 0, 1}}};
 
   // config of local map sliding
   double sliding_thresh;
@@ -196,6 +210,7 @@ public:
   VoxelMapConfig config_setting_;
   int current_frame_id_ = 0;
   ros::Publisher voxel_map_pub_;
+  ros::Publisher map_window_pub_, root_voxels_pub_;
   std::unordered_map<VOXEL_LOCATION, VoxelOctoTree *> voxel_map_;
 
   PointCloudXYZI::Ptr feats_undistort_;
@@ -240,6 +255,9 @@ public:
                              PointToPlane &single_ptpl);
 
   void pubVoxelMap();
+  void publishMapDebug();
+  visualization_msgs::Marker makeMapWindowMarker(const ros::Time &stamp) const;
+  visualization_msgs::MarkerArray makeRootVoxelMarkers(const ros::Time &stamp) const;
 
   void mapSliding();
   void prepareLocalMap(const V3D &position, bool force = false);
@@ -250,6 +268,7 @@ private:
   bool cache_window_initialized_ = false;
   VOXEL_LOCATION cache_min_, cache_max_;
   void restoreVoxel(const VOXEL_LOCATION &location);
+  ros::WallTime last_map_debug_publish_;
   void GetUpdatePlane(const VoxelOctoTree *current_octo, const int pub_max_voxel_layer, std::vector<VoxelPlane> &plane_list);
 
   void pubSinglePlane(visualization_msgs::MarkerArray &plane_pub, const std::string plane_ns, const VoxelPlane &single_plane, const float alpha,

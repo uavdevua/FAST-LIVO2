@@ -11,6 +11,7 @@ Panels:
         - /mapping1/surround1
         - /mapping1/surround1/Autocompute Value Bounds1
         - /mapping1/PointCloud21
+        - /Map cache1
         - /Odometry1
         - /Odometry1/Odometry1
         - /Odometry1/Odometry1/Shape1
@@ -166,6 +167,27 @@ Visualization Manager:
           Value: false
       Enabled: true
       Name: mapping
+    - Class: rviz/Group
+      Displays:
+        - Class: rviz/Marker
+          Enabled: true
+          Marker Topic: /map_window
+          Name: half_map_size
+          Namespaces:
+            half_map_size: true
+          Queue Size: 1
+          Value: true
+        - Class: rviz/MarkerArray
+          Enabled: true
+          Marker Topic: /root_voxels
+          Name: Root voxels (RAM / disk)
+          Namespaces:
+            root_voxels_ram: true
+            root_voxels_status: true
+          Queue Size: 1
+          Value: true
+      Enabled: true
+      Name: Map cache
     - Class: rviz/Group
       Displays:
         - Angle Tolerance: 0.009999999776482582
@@ -557,9 +579,9 @@ Visualization Manager:
   Views:
     Current:
       Centre:
-        X: -94.37407684326172
-        Y: -93.94728088378906
-        Z: 89.22470092773438
+        X: 20.116830825805664
+        Y: -75.3457260131836
+        Z: 4.280532360076904
       Class: rviz_ortho_view_controller/Ortho
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
@@ -570,12 +592,12 @@ Visualization Manager:
       Name: Current View
       Near Clip Distance: 0.009999999776482582
       Orientation:
-        W: -0.3688491880893707
-        X: -0.5148997902870178
-        Y: 0.7716187834739685
-        Z: -0.058592893183231354
+        W: -0.7987014055252075
+        X: -0.5642258524894714
+        Y: 0.12063523381948471
+        Z: 0.17080014944076538
       Plane: none
-      Scale: 3.369926691055298
+      Scale: 5.338218688964844
       Target Frame: aft_mapped
     Saved:
       - Class: rviz/Orbit
@@ -676,5 +698,5 @@ Window Geometry:
   Views:
     collapsed: true
   Width: 1908
-  X: 3803
+  X: -34
   Y: -28

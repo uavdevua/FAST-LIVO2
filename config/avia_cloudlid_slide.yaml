@@ -78,6 +78,10 @@ uav:
   gravity_align_en: false
 
 publish:
+  pub_map_window_en: true # green sliding window
+  pub_root_voxels_en: true # yellow: RAM, red: disk
+  map_debug_publish_period: 1.0 # wall-clock seconds
+  max_root_voxels: 10000 # nearest voxels per state; 0 = all
   dense_map_en: false
   pub_effect_point_en: true
   pub_plane_en: false

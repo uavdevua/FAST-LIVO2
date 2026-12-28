@@ -264,6 +264,8 @@ void LIVMapper::initializeSubscribersAndPublishers(ros::NodeHandle &nh, image_tr
   pubImuPropOdom = nh.advertise<nav_msgs::Odometry>("/LIVO2/imu_propagate", 10000);
   imu_prop_timer = nh.createTimer(ros::Duration(0.004), &LIVMapper::imu_prop_callback, this);
   voxelmap_manager->voxel_map_pub_= nh.advertise<visualization_msgs::MarkerArray>("/planes", 10000);
+  voxelmap_manager->map_window_pub_ = nh.advertise<visualization_msgs::Marker>("/map_window", 1, true);
+  voxelmap_manager->root_voxels_pub_ = nh.advertise<visualization_msgs::MarkerArray>("/root_voxels", 1, true);
 }
 
 void LIVMapper::handleFirstFrame() 
@@ -496,6 +498,7 @@ void LIVMapper::handleLIO()
   publish_frame_world(pubLaserCloudFullRes, vio_manager);
   if (pub_effect_point_en) publish_effect_world(pubLaserCloudEffect, voxelmap_manager->ptpl_list_);
   if (voxelmap_manager->config_setting_.is_pub_plane_map_) voxelmap_manager->pubVoxelMap();
+  voxelmap_manager->publishMapDebug();
   publish_path(pubPath);
   publish_mavros(mavros_pose_publisher);
 

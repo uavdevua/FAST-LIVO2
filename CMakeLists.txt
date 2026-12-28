@@ -121,7 +121,7 @@ include_directories(
 
 # Add libraries
 add_library(vio src/vio.cpp src/frame.cpp src/visual_point.cpp)
-add_library(lio src/voxel_map.cpp src/voxel_cache.cpp)
+add_library(lio src/voxel_map.cpp src/voxel_cache.cpp src/voxel_map_visualization.cpp)
 if(TARGET OpenMP::OpenMP_CXX)
   target_link_libraries(lio PUBLIC OpenMP::OpenMP_CXX)
 endif()

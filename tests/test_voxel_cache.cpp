@@ -327,6 +327,71 @@ TEST_F(VoxelCacheTest, DisabledCacheKeepsLegacySlidingAndInvalidCombinationFails
   EXPECT_THROW(VoxelMapManager invalid(c, empty), VoxelCacheError);
 }
 
+TEST_F(VoxelCacheTest, VisualizationUsesIndexWithoutLoadingAndDeletesOldRedMarker)
+{
+  auto c = config();
+  std::unordered_map<VOXEL_LOCATION, VoxelOctoTree *> empty;
+  auto cache = std::make_unique<VoxelDiskCache>(directory.string());
+  auto *storage = cache.get();
+  cache->store(VOXEL_LOCATION(2, 0, 0), *makeTree());
+  VoxelMapManager map(c, empty, std::move(cache));
+  map.voxel_map_.emplace(VOXEL_LOCATION(0, 0, 0), makeTree().release());
+  auto markers = map.makeRootVoxelMarkers(ros::Time(42));
+  ASSERT_EQ(3u, markers.markers.size());
+  const auto &ram = markers.markers[0], &disk = markers.markers[1];
+  EXPECT_EQ(24u, ram.points.size()); EXPECT_EQ(24u, disk.points.size());
+  EXPECT_FLOAT_EQ(1, ram.color.r); EXPECT_FLOAT_EQ(1, ram.color.g); EXPECT_FLOAT_EQ(0, ram.color.b);
+  EXPECT_FLOAT_EQ(1, disk.color.r); EXPECT_FLOAT_EQ(0, disk.color.g); EXPECT_FLOAT_EQ(0, disk.color.b);
+  EXPECT_EQ("camera_init", ram.header.frame_id); EXPECT_EQ(ros::Time(42), ram.header.stamp);
+  EXPECT_EQ(1u, storage->size()); // Drawing the archived cell must not deserialize its tree.
+  EXPECT_EQ("RAM: 1/1 | Disk: 1/1", markers.markers[2].text);
+  map.prepareLocalMap(V3D(0.1, 0, 0));
+  auto restored = map.makeRootVoxelMarkers(ros::Time(43));
+  EXPECT_EQ(48u, restored.markers[0].points.size());
+  EXPECT_TRUE(restored.markers[1].points.empty());
+  EXPECT_EQ(visualization_msgs::Marker::DELETE, restored.markers[1].action);
+  EXPECT_EQ(disk.ns, restored.markers[1].ns); EXPECT_EQ(disk.id, restored.markers[1].id);
+}
+
+TEST_F(VoxelCacheTest, GreenWindowMatchesCacheGeometryAndDisappearsWithoutSliding)
+{
+  auto c = config();
+  std::unordered_map<VOXEL_LOCATION, VoxelOctoTree *> empty;
+  VoxelMapManager map(c, empty, std::make_unique<VoxelDiskCache>(directory.string()));
+  map.prepareLocalMap(V3D(1.25, -2.5, 0.5));
+  auto window = map.makeMapWindowMarker(ros::Time(42));
+  ASSERT_EQ(24u, window.points.size());
+  EXPECT_FLOAT_EQ(0, window.color.r); EXPECT_FLOAT_EQ(1, window.color.g); EXPECT_FLOAT_EQ(0, window.color.b);
+  EXPECT_DOUBLE_EQ(-0.75, window.points[0].x);
+  EXPECT_DOUBLE_EQ(-4.5, window.points[0].y);
+  EXPECT_DOUBLE_EQ(-1.5, window.points[0].z);
+  for (const auto &point : window.points)
+  {
+    EXPECT_TRUE(point.x == -0.75 || point.x == 3.25);
+    EXPECT_TRUE(point.y == -4.5 || point.y == -0.5);
+    EXPECT_TRUE(point.z == -1.5 || point.z == 2.5);
+  }
+  map.config_setting_.map_sliding_en = false;
+  EXPECT_EQ(visualization_msgs::Marker::DELETE, map.makeMapWindowMarker(ros::Time(43)).action);
+}
+
+TEST_F(VoxelCacheTest, VisualizationLimitKeepsNearestCellsAndReportsTotal)
+{
+  auto c = config(false);
+  c.max_root_voxels = 1;
+  std::unordered_map<VOXEL_LOCATION, VoxelOctoTree *> empty;
+  VoxelMapManager map(c, empty);
+  map.state_.pos_end = V3D::Constant(0.49);
+  for (int x : {-4, -2, 0, 1, 2, 3}) map.voxel_map_.emplace(VOXEL_LOCATION(x, 0, 0), makeTree().release());
+  auto limited = map.makeRootVoxelMarkers(ros::Time(42));
+  ASSERT_EQ(24u, limited.markers[0].points.size());
+  for (const auto &point : limited.markers[0].points) EXPECT_TRUE(point.x == 0 || point.x == 1);
+  EXPECT_EQ("RAM: 1/6 | Disk: 0/0", limited.markers[2].text);
+  map.config_setting_.max_root_voxels = 0;
+  auto all = map.makeRootVoxelMarkers(ros::Time(43));
+  EXPECT_EQ(6u * 24u, all.markers[0].points.size());
+}
+
 TEST_F(VoxelCacheTest, FailedWriteRetainsResidentVoxel)
 {
   auto c = config();

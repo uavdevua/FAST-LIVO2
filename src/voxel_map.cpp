@@ -143,6 +143,12 @@ void calcBodyCov(Eigen::Vector3d &pb, const float range_inc, const float degree_
 void loadVoxelConfig(ros::NodeHandle &nh, VoxelMapConfig &voxel_config)
 {
   nh.param<bool>("publish/pub_plane_en", voxel_config.is_pub_plane_map_, false);
+  nh.param<bool>("publish/pub_map_window_en", voxel_config.pub_map_window_en, false);
+  nh.param<bool>("publish/pub_root_voxels_en", voxel_config.pub_root_voxels_en, false);
+  nh.param<double>("publish/map_debug_publish_period", voxel_config.map_debug_publish_period, 1.0);
+  nh.param<int>("publish/max_root_voxels", voxel_config.max_root_voxels, 10000);
+  if (!std::isfinite(voxel_config.map_debug_publish_period) || voxel_config.map_debug_publish_period < 0 || voxel_config.max_root_voxels < 0)
+    throw std::invalid_argument("Map visualization period and max_root_voxels must be nonnegative");
 
   nh.param<int>("lio/max_layer", voxel_config.max_layer_, 1);
   nh.param<double>("lio/voxel_size", voxel_config.max_voxel_size_, 0.5);
