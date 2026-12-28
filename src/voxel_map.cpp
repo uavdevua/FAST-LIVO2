@@ -14,6 +14,56 @@ which is included as part of this source code package.
 
 namespace
 {
+int hexDigit(char value)
+{
+  if (value >= '0' && value <= '9') return value - '0';
+  if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+  if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+  return -1;
+}
+
+void loadMapMarkerStyle(ros::NodeHandle &nh, const std::string &section, MapMarkerStyle &style)
+{
+  const std::string prefix = "map_visualization/" + section;
+  const std::string width_param = prefix + "/line_width";
+  if (nh.hasParam(width_param) && !nh.getParam(width_param, style.line_width))
+    throw std::invalid_argument(width_param + " must be a positive number in metres");
+  if (!std::isfinite(style.line_width) || style.line_width <= 0)
+    throw std::invalid_argument(width_param + " must be a positive number in metres");
+
+  const std::string color_param = prefix + "/color";
+  if (nh.hasParam(color_param))
+  {
+    XmlRpc::XmlRpcValue value;
+    if (!nh.getParam(color_param, value)) throw std::invalid_argument("Cannot read " + color_param);
+    if (value.getType() == XmlRpc::XmlRpcValue::TypeString)
+    {
+      const std::string hex = static_cast<std::string>(value);
+      const std::string error = color_param + " must be a quoted hex color: \"#RRGGBB\" or \"#RRGGBBAA\"";
+      if ((hex.size() != 7 && hex.size() != 9) || hex[0] != '#') throw std::invalid_argument(error);
+      std::array<double, 4> color{{0, 0, 0, 1}};
+      for (size_t i = 0; i < (hex.size() - 1) / 2; ++i)
+      {
+        const int high = hexDigit(hex[1 + 2 * i]), low = hexDigit(hex[2 + 2 * i]);
+        if (high < 0 || low < 0) throw std::invalid_argument(error);
+        color[i] = (16 * high + low) / 255.0;
+      }
+      style.color = color;
+      return;
+    }
+    // Accept older numeric RGBA configurations as well.
+    std::vector<double> color;
+    if (!nh.getParam(color_param, color) || color.size() != 4)
+      throw std::invalid_argument(color_param + " must be [r, g, b, alpha], each in [0, 1]");
+    for (size_t i = 0; i < color.size(); ++i)
+    {
+      if (!std::isfinite(color[i]) || color[i] < 0 || color[i] > 1)
+        throw std::invalid_argument(color_param + " must be [r, g, b, alpha], each in [0, 1]");
+      style.color[i] = color[i];
+    }
+  }
+}
+
 VOXEL_LOCATION rootLocation(const V3D &point, double size, bool exact_grid = true)
 {
   if (!exact_grid)
@@ -149,6 +199,9 @@ void loadVoxelConfig(ros::NodeHandle &nh, VoxelMapConfig &voxel_config)
   nh.param<int>("publish/max_root_voxels", voxel_config.max_root_voxels, 10000);
   if (!std::isfinite(voxel_config.map_debug_publish_period) || voxel_config.map_debug_publish_period < 0 || voxel_config.max_root_voxels < 0)
     throw std::invalid_argument("Map visualization period and max_root_voxels must be nonnegative");
+  loadMapMarkerStyle(nh, "window", voxel_config.map_window_style);
+  loadMapMarkerStyle(nh, "loaded_voxels", voxel_config.loaded_voxels_style);
+  loadMapMarkerStyle(nh, "unloaded_voxels", voxel_config.unloaded_voxels_style);
 
   nh.param<int>("lio/max_layer", voxel_config.max_layer_, 1);
   nh.param<double>("lio/voxel_size", voxel_config.max_voxel_size_, 0.5);

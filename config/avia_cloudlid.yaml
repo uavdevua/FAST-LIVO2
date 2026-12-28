@@ -88,6 +88,17 @@ publish:
   pub_scan_num: 1
   blind_rgb_points: 0.0
 
+map_visualization:
+  window:
+    line_width: 0.3 # metres, not pixels
+    color: "#00ff00ff" # RRGGBBAA: green; quotes are required in YAML
+  loaded_voxels:
+    line_width: 0.06
+    color: "#ffff00ff" # yellow
+  unloaded_voxels:
+    line_width: 0.06
+    color: "#ff0000ff" # red
+
 evo:
   seq_name: "CBD_Building_01"
   pose_output_en: false
